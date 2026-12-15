@@ -227,6 +227,7 @@ impl Workspace {
         if self.reveal.sidebar == shown {
             return;
         }
+        self.session_menu_open = false;
         // One floats at a time: the tab strip goes as the sidebar comes, and the panes' top
         // stops glowing until the sidebar goes.
         if shown {

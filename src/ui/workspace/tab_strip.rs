@@ -311,9 +311,8 @@ impl Workspace {
                 )
                 .role(gpui::Role::Button)
                 .aria_label("Change session")
-                .aria_expanded(self.session_menu_open)
                 .when(bottom, |d| {
-                    d.gap(px(6.)).child(
+                    d.aria_expanded(self.session_menu_open).gap(px(6.)).child(
                         crate::ui::icons::icon("chevron-up")
                             .size(px(14.))
                             .text_color(theme.text),
@@ -350,10 +349,10 @@ impl Workspace {
             .h(px(self.tab_strip_height()))
             .px(px(10.))
             .child(self.track_bounds("tab-strip".into(), cx))
-            .child(
+            .children(session.map(|session| {
                 div()
                     .relative()
-                    .children(session)
+                    .child(session)
                     .when(bottom && self.session_menu_open, |d| {
                         d.child(
                             div()
@@ -362,8 +361,8 @@ impl Workspace {
                                 .left_0()
                                 .child(self.render_session_menu(theme, cx)),
                         )
-                    }),
-            )
+                    })
+            }))
             .child(
                 div()
                     .id("tab-strip-tabs")

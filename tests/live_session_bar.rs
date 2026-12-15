@@ -2,8 +2,8 @@ mod common;
 
 use common::{Harness, Sessions};
 use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
-use rexia::settings::{SidebarBehavior, SidebarEdge};
-use serde_json::Value;
+use rexia::settings::{AnimationStyle, SidebarBehavior, SidebarEdge};
+use serde_json::{Value, json};
 
 fn click(h: &mut Harness, key: &str) {
     let at = h.wait_ui(key, |ws| ws.element_bounds(key)).center();
@@ -35,6 +35,7 @@ fn bottom_menu_switches_sessions_and_shows_only_their_tabs() {
     let mut settings = common::test_settings(&address, &sessions.ids[0]);
     settings.interface.sidebar_edge = SidebarEdge::Bottom;
     settings.interface.sidebar_behavior = SidebarBehavior::Always;
+    settings.interface.animation = AnimationStyle::Off;
     let mut h = Harness::open_with(settings, 1280., 800.);
     h.wait("the first session", |m| {
         (m.selected.as_ref() == Some(&sessions.ids[0]) && m.view().is_some()).then_some(())
@@ -47,10 +48,10 @@ fn bottom_menu_switches_sessions_and_shows_only_their_tabs() {
         click(&mut h, "tab-strip-session");
         for session in &sessions.ids {
             h.wait_ui("a session menu row", |ws| {
-                ws.element_bounds(&format!("session-menu:{session}"))
+                ws.element_bounds(&format!("session-menu:test:{session}"))
             });
         }
-        click(&mut h, &format!("session-menu:{selected}"));
+        click(&mut h, &format!("session-menu:test:{selected}"));
         h.wait("the selected session", |m| {
             (m.selected.as_ref() == Some(selected) && m.view().is_some()).then_some(())
         });
@@ -72,7 +73,7 @@ fn bottom_menu_switches_sessions_and_shows_only_their_tabs() {
         });
         assert!(h.workspace(|ws| {
             sessions.ids.iter().all(|session| {
-                ws.element_bounds(&format!("session-menu:{session}"))
+                ws.element_bounds(&format!("session-menu:test:{session}"))
                     .is_none()
             })
         }));
@@ -81,8 +82,196 @@ fn bottom_menu_switches_sessions_and_shows_only_their_tabs() {
     h.press("escape");
     assert!(h.workspace(|ws| {
         sessions.ids.iter().all(|session| {
-            ws.element_bounds(&format!("session-menu:{session}"))
+            ws.element_bounds(&format!("session-menu:test:{session}"))
                 .is_none()
         })
     }));
+    click(&mut h, "tab-strip-session");
+    h.run("session.select", json!({"session_id": sessions.ids[0]}));
+    h.wait("the session selected by an action", |model| {
+        (model.selected.as_ref() == Some(&sessions.ids[0])).then_some(())
+    });
+    assert_menu_closed(&mut h);
+    for action in ["client.sidebar.toggle", "client.tab_style.toggle"] {
+        click(&mut h, "tab-strip-session");
+        h.run(action, Value::Null);
+        h.run(action, Value::Null);
+        assert_menu_closed(&mut h);
+    }
+    click(&mut h, "tab-strip-session");
+    h.run("client.palette.toggle", Value::Null);
+    h.wait_ui("the command palette", |ws| ws.list_kind());
+    assert_menu_closed(&mut h);
+    h.press("escape");
+    assert!(h.workspace(|ws| ws.list_kind().is_none()));
+    click(&mut h, "tab-strip-session");
+    click(&mut h, "session-menu-add-host");
+    h.wait_ui("the add host dialog", |ws| ws.has_dialog().then_some(()));
+    assert_menu_closed(&mut h);
+    h.press("escape");
+    click(&mut h, "tab-strip-session");
+    click(&mut h, "session-menu-new-session");
+    let created = h.wait("the new session", |model| {
+        let id = model.selected.as_ref()?;
+        (!sessions.ids.contains(id) && model.view().is_some()).then(|| id.clone())
+    });
+    sessions.track(created);
+    assert_menu_closed(&mut h);
+    change_settings(&mut h, |settings| {
+        settings.interface.sidebar_behavior = SidebarBehavior::Hover;
+    });
+    h.run("client.sidebar.toggle", Value::Null);
+    h.wait_ui("the floating sidebar", |ws| {
+        ws.sidebar_revealed().then_some(())
+    });
+    click(&mut h, "tab-strip-session");
+    h.run("client.sidebar.toggle", Value::Null);
+    h.run("client.sidebar.toggle", Value::Null);
+    assert_menu_closed(&mut h);
+}
+
+fn assert_menu_closed(h: &mut Harness) {
+    h.wait_ui("the closed session menu", |ws| {
+        ws.element_bounds("session-menu-new-session")
+            .is_none()
+            .then_some(())
+    });
+}
+
+struct DisposableServer {
+    process: std::process::Child,
+    directory: tempfile::TempDir,
+}
+
+impl DisposableServer {
+    fn start() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let process = std::process::Command::new("rex")
+            .args(["server", "run", "--listen"])
+            .arg(directory.path().join("server.sock"))
+            .arg("--state-dir")
+            .arg(directory.path().join("state"))
+            .arg("--restore=false")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let server = Self { process, directory };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !server.directory.path().join("server.sock").exists() {
+            assert!(std::time::Instant::now() < deadline, "server did not start");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        server
+    }
+
+    fn address(&self) -> String {
+        self.directory
+            .path()
+            .join("server.sock")
+            .display()
+            .to_string()
+    }
+}
+
+impl Drop for DisposableServer {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[test]
+fn bottom_menu_switches_hosts_and_marks_only_the_active_session() {
+    if common::server().is_none() {
+        return;
+    }
+    let first_server = DisposableServer::start();
+    let mut second_server = DisposableServer::start();
+    let first = Sessions::create(&common::connect(&first_server.address()), "Shared session");
+    let second = Sessions::create(&common::connect(&second_server.address()), "Shared session");
+    let mut settings = common::test_settings(&first_server.address(), &first.ids[0]);
+    settings.hosts.push(rexia::settings::HostConfig {
+        id: "other".into(),
+        label: settings.hosts[0].label.clone(),
+        endpoint: second_server.address(),
+    });
+    settings.interface.sidebar_edge = SidebarEdge::Bottom;
+    settings.interface.sidebar_behavior = SidebarBehavior::Always;
+    settings.interface.animation = AnimationStyle::Off;
+    let mut h = Harness::open_with(settings, 1280., 800.);
+    h.wait("the first host's session", |model| {
+        (model.selected.as_ref() == Some(&first.ids[0]) && model.view().is_some()).then_some(())
+    });
+    let first_key = format!("session-menu:test:{}", first.ids[0]);
+    let second_key = format!("session-menu:other:{}", second.ids[0]);
+    for (host, session, selected_key, other_key) in [
+        ("other", &second.ids[0], &second_key, &first_key),
+        ("test", &first.ids[0], &first_key, &second_key),
+    ] {
+        click(&mut h, "tab-strip-session");
+        h.wait_ui("both hosts in the menu", |ws| {
+            ws.element_bounds(&first_key)?;
+            ws.element_bounds(&second_key)
+        });
+        assert!(h.workspace(|ws| {
+            ws.element_bounds(&format!("{other_key}:selected"))
+                .is_some()
+                && ws
+                    .element_bounds(&format!("{selected_key}:selected"))
+                    .is_none()
+        }));
+        click(&mut h, selected_key);
+        h.wait_ui("the selected host and session", |ws| {
+            let model = ws.model();
+            (ws.host().config.id == host
+                && model.selected.as_ref() == Some(session)
+                && model.view().is_some())
+            .then_some(())
+        });
+        click(&mut h, "tab-strip-session");
+        h.wait_ui("the selected mark on the active host", |ws| {
+            ws.element_bounds(&format!("{selected_key}:selected"))
+        });
+        assert!(h.workspace(|ws| {
+            ws.element_bounds(&format!("{other_key}:selected"))
+                .is_none()
+        }));
+        h.press("escape");
+    }
+    change_settings(&mut h, |settings| {
+        settings.sidebar.selected_hosts = Some(["test".into()].into());
+    });
+    click(&mut h, "tab-strip-session");
+    assert!(h.workspace(|ws| ws.element_bounds(&first_key).is_some()));
+    assert!(h.workspace(|ws| ws.element_bounds(&second_key).is_none()));
+    h.press("escape");
+    change_settings(&mut h, |settings| settings.sidebar.selected_hosts = None);
+    second_server.process.kill().unwrap();
+    second_server.process.wait().unwrap();
+    click(&mut h, "tab-strip-session");
+    h.wait_ui("the disconnected host row", |ws| {
+        ws.element_bounds(&format!("{second_key}:disconnected"))
+    });
+    click(&mut h, &second_key);
+    assert!(h.workspace(|ws| ws.host().config.id == "test"));
+    assert!(h.workspace(|ws| ws.model().selected.as_ref() == Some(&first.ids[0])));
+    change_settings(&mut h, |settings| settings.sidebar.online_only = true);
+    h.wait_ui("only online hosts", |ws| {
+        (ws.element_bounds(&first_key).is_some() && ws.element_bounds(&second_key).is_none())
+            .then_some(())
+    });
+}
+
+fn change_settings(h: &mut Harness, change: impl FnOnce(&mut rexia::settings::Settings)) {
+    let window = h.window;
+    h.cx.update(|cx| {
+        window
+            .update(cx, |ws, _, cx| {
+                change(&mut ws.settings);
+                cx.notify();
+            })
+            .unwrap();
+    });
+    h.pump();
 }
