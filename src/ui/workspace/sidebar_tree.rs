@@ -31,6 +31,9 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.settings.interface.sidebar_edge == crate::settings::SidebarEdge::Bottom {
+            return self.render_tab_strip(model, window, theme, cx);
+        }
         let interface = &self.settings.interface;
         let filtering = !self.filter.query.trim().is_empty();
         if self.sidebar_horizontal() {

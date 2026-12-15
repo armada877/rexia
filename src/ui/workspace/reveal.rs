@@ -139,6 +139,7 @@ impl Workspace {
             .is_some_and(|slide| slide.showing && slide.running());
         sliding_in
             || self.host_filter_open
+            || self.session_menu_open
             || self.moving.is_some()
             || self.context_menu.is_some()
             || !self.filter.query.trim().is_empty()
@@ -226,6 +227,7 @@ impl Workspace {
         if self.reveal.sidebar == shown {
             return;
         }
+        self.session_menu_open = false;
         // One floats at a time: the tab strip goes as the sidebar comes, and the panes' top
         // stops glowing until the sidebar goes.
         if shown {

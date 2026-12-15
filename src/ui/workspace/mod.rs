@@ -264,6 +264,8 @@ pub struct Workspace {
     /// Sessions whose tabs this window asked for, by host and session ID.
     loaded_sessions: HashSet<(String, String)>,
     host_filter_open: bool,
+    session_menu_open: bool,
+    session_menu_context: Option<(String, Option<String>, SidebarEdge, bool)>,
     /// The Settings choice whose menu is open, by its row's ID.
     settings_choice: Option<&'static str>,
     /// The Settings slider being dragged.
@@ -494,6 +496,8 @@ impl Workspace {
             pending_tab: None,
             loaded_sessions: HashSet::new(),
             host_filter_open: false,
+            session_menu_open: false,
+            session_menu_context: None,
             settings_choice: None,
             slider_drag: None,
             host_drag: None,
@@ -862,6 +866,7 @@ impl Workspace {
 
     /// Show another host's sessions; only the shown host streams terminals.
     pub fn switch_host(&mut self, host: usize, cx: &mut Context<Self>) {
+        self.session_menu_open = false;
         if host == self.active || host >= self.hosts.len() {
             return;
         }
@@ -881,6 +886,7 @@ impl Workspace {
     }
 
     pub fn select_session(&mut self, host: usize, session: String, cx: &mut Context<Self>) {
+        self.session_menu_open = false;
         self.switch_host(host, cx);
         self.hosts[host].handle.send(HostCommand::Select(session));
         cx.notify();
@@ -2557,6 +2563,19 @@ impl Render for Workspace {
             })
             .detach();
         }
+        let mut model = self.model();
+        let session_menu_context = (
+            self.host().config.id.clone(),
+            model.selected.clone(),
+            self.settings.interface.sidebar_edge,
+            self.settings.interface.sidebar,
+        );
+        if self.session_menu_context.as_ref() != Some(&session_menu_context)
+            || self.overlay.is_some()
+        {
+            self.session_menu_open = false;
+        }
+        self.session_menu_context = Some(session_menu_context);
         self.window_active = window.is_window_active();
         let translucent = self.settings.interface.translucent();
         window.set_background_appearance(if translucent {
@@ -2572,7 +2591,6 @@ impl Render for Workspace {
         self.drawn_bounds = std::mem::take(&mut self.element_bounds);
         self.settle_session_preview();
         let theme = Theme::get(cx).clone();
-        let mut model = self.model();
         let loading_tab = self.apply_presented_tab(&mut model);
         let edge = self.settings.interface.sidebar_edge;
         let horizontal = edge.horizontal();

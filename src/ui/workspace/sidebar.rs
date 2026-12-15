@@ -33,6 +33,126 @@ impl Workspace {
             && self.settings.interface.sidebar_tabs == crate::settings::SidebarTabs::Above
     }
 
+    pub(super) fn render_session_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let mut menu = div()
+            .id("session-menu")
+            .role(Role::Menu)
+            .occlude()
+            .w(px(280.))
+            .max_h(px(360.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .py(px(5.))
+            .bg(theme.surface_high)
+            .rounded(theme.radius())
+            .border_1()
+            .border_color(theme.border)
+            .shadow_lg()
+            .text_size(px(13.))
+            .text_color(theme.text)
+            .on_mouse_down_out(cx.listener(|ws, event: &gpui::MouseDownEvent, _, cx| {
+                if ws
+                    .element_bounds("tab-strip-session")
+                    .is_some_and(|button| button.contains(&event.position))
+                {
+                    return;
+                }
+                ws.session_menu_open = false;
+                cx.notify();
+            }));
+        for (index, host) in self.hosts.iter().enumerate() {
+            let model = host.handle.snapshot();
+            if !self.show_sidebar_host(&host.config.id, &model.connection) {
+                continue;
+            }
+            let connected = model.connection == Connection::Connected;
+            for session in &model.sessions {
+                let id = session.session_id.clone();
+                let selected = index == self.active && model.selected.as_ref() == Some(&id);
+                let mut label = if self.hosts.len() > 1 {
+                    let host_label = if self
+                        .hosts
+                        .iter()
+                        .filter(|entry| entry.config.label == host.config.label)
+                        .count()
+                        > 1
+                    {
+                        format!("{} ({})", host.config.label, host.config.id)
+                    } else {
+                        host.config.label.clone()
+                    };
+                    format!("{} · {host_label}", session.label)
+                } else {
+                    session.label.clone()
+                };
+                if !connected {
+                    label.push_str(" · Disconnected");
+                }
+                let row_key = format!("session-menu:{}:{id}", host.config.id);
+                menu = menu.child(
+                    menu_row(SharedString::from(row_key.clone()), theme)
+                        .role(Role::MenuItemRadio)
+                        .aria_label(label.clone())
+                        .aria_toggled(toggled(selected))
+                        .child(
+                            div()
+                                .flex_1()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(label),
+                        )
+                        .child(div().relative().size(px(14.)).when(selected, |mark| {
+                            mark.child(icon("check").size(px(14.)).text_color(theme.text))
+                                .child(self.track_bounds(format!("{row_key}:selected"), cx))
+                        }))
+                        .child(self.track_bounds(row_key.clone(), cx))
+                        .when(!connected, |row| {
+                            row.opacity(0.5)
+                                .cursor_default()
+                                .child(self.track_bounds(format!("{row_key}:disconnected"), cx))
+                        })
+                        .on_click(cx.listener(move |ws, _, _, cx| {
+                            if ws.hosts[index].handle.snapshot().connection == Connection::Connected
+                            {
+                                ws.session_menu_open = false;
+                                ws.select_session(index, id.clone(), cx);
+                            }
+                        })),
+                );
+            }
+        }
+        menu = menu
+            .child(
+                menu_row("session-menu-new-session", theme)
+                    .role(Role::MenuItem)
+                    .child("New session")
+                    .child(self.track_bounds("session-menu-new-session".into(), cx))
+                    .on_click(cx.listener(|ws, _, _, cx| {
+                        ws.session_menu_open = false;
+                        ws.new_session(ws.active, cx);
+                    })),
+            )
+            .child(
+                menu_row("session-menu-add-host", theme)
+                    .role(Role::MenuItem)
+                    .child("Add host")
+                    .child(self.track_bounds("session-menu-add-host".into(), cx))
+                    .on_click(cx.listener(|ws, _, window, cx| {
+                        ws.session_menu_open = false;
+                        ws.open_add_host(window, cx);
+                    })),
+            );
+        deferred(
+            anchored()
+                .anchor(gpui::Anchor::BottomLeft)
+                .snap_to_window_with_margin(px(8.))
+                .child(div().pb(px(4.)).child(menu)),
+        )
+        .with_priority(2)
+        .into_any_element()
+    }
+
     fn sidebar_settings_changed(&self, cx: &mut Context<Self>) {
         self.save_settings();
         cx.notify();

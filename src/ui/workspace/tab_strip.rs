@@ -284,7 +284,8 @@ impl Workspace {
             _ => Vec::new(),
         };
         // Named only when the sidebar isn't there to show which session this is.
-        let session = (!self.sidebar_names_the_session()).then(|| {
+        let bottom = self.settings.interface.sidebar_edge == SidebarEdge::Bottom;
+        let session = (bottom || !self.sidebar_names_the_session()).then(|| {
             div()
                 .id("tab-strip-session")
                 .relative()
@@ -308,9 +309,23 @@ impl Workspace {
                         .whitespace_nowrap()
                         .child(label),
                 )
+                .role(gpui::Role::Button)
+                .aria_label("Change session")
+                .when(bottom, |d| {
+                    d.aria_expanded(self.session_menu_open).gap(px(6.)).child(
+                        crate::ui::icons::icon("chevron-up")
+                            .size(px(14.))
+                            .text_color(theme.text),
+                    )
+                })
                 .tooltip(self.tip("session.switch", None))
                 .on_click(cx.listener(|ws, _, window, cx| {
-                    ws.open_list(overlay::ListKind::Sessions, window, cx)
+                    if ws.settings.interface.sidebar_edge == SidebarEdge::Bottom {
+                        ws.session_menu_open = !ws.session_menu_open;
+                        cx.notify();
+                    } else {
+                        ws.open_list(overlay::ListKind::Sessions, window, cx);
+                    }
                 }))
         });
         let new_tab = small_icon_button(
@@ -329,12 +344,26 @@ impl Workspace {
             .relative()
             .flex()
             .flex_none()
+            .when(bottom, |d| d.w_full())
             .items_center()
             .gap(px(6.))
             .h(px(self.tab_strip_height()))
             .px(px(10.))
             .child(self.track_bounds("tab-strip".into(), cx))
-            .children(session)
+            .children(session.map(|session| {
+                div()
+                    .relative()
+                    .child(session)
+                    .when(bottom && self.session_menu_open, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_full()
+                                .left_0()
+                                .child(self.render_session_menu(theme, cx)),
+                        )
+                    })
+            }))
             .child(
                 div()
                     .id("tab-strip-tabs")
