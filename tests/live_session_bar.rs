@@ -1,7 +1,10 @@
 mod common;
 
 use common::{Harness, Sessions};
-use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+use gpui::{
+    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent,
+    ScrollSource, TouchPhase, point, px,
+};
 use rexia::settings::{AnimationStyle, SidebarBehavior, SidebarEdge};
 use serde_json::{Value, json};
 
@@ -135,6 +138,75 @@ fn assert_menu_closed(h: &mut Harness) {
         ws.element_bounds("session-menu-new-session")
             .is_none()
             .then_some(())
+    });
+}
+
+#[test]
+fn bottom_many_tabs_scroll_select_and_add() {
+    let Some(address) = common::server() else {
+        return;
+    };
+    let sessions = Sessions::create(&common::connect(&address), "bar-Many-tabs");
+    let mut settings = common::test_settings(&address, &sessions.ids[0]);
+    settings.interface.sidebar_edge = SidebarEdge::Bottom;
+    settings.interface.sidebar_behavior = SidebarBehavior::Always;
+    settings.interface.animation = AnimationStyle::Off;
+    let mut h = Harness::open_with(settings, 1280., 800.);
+    h.wait("the many-tab session", |model| {
+        (model.selected.as_ref() == Some(&sessions.ids[0]) && model.view().is_some()).then_some(())
+    });
+    for count in 2..=18 {
+        h.run("client.tab.new", Value::Null);
+        h.wait("the added tab", |model| {
+            (model.view()?.windows.len() == count).then_some(())
+        });
+    }
+    let last = h.wait("the last tab", |model| {
+        Some(model.view()?.windows.last()?.id().to_owned())
+    });
+    let first = h.wait("the first tab", |model| {
+        Some(model.view()?.windows.first()?.id().to_owned())
+    });
+    click(&mut h, &format!("side-tab:{first}"));
+    h.wait("the selected first tab", |model| {
+        (model.view()?.active_window()?.id() == first).then_some(())
+    });
+    let key = format!("side-tab:{last}");
+    let strip = h.wait_ui("the bounded bottom strip", |ws| {
+        let strip = ws.element_bounds("tab-strip")?;
+        (strip.right() <= px(1280.)).then_some(strip)
+    });
+    let before = h.wait_ui("the last tab outside the strip", |ws| {
+        let tab = ws.element_bounds(&key)?;
+        (tab.left() >= strip.right()).then_some(tab)
+    });
+    h.input(PlatformInput::Scroll(ScrollEvent {
+        position: point(strip.right() - px(40.), strip.center().y),
+        delta: ScrollDelta::Pixels(point(px(-10000.), px(0.))),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    }));
+    h.wait_ui("the last tab and add button inside the strip", |ws| {
+        let tab = ws.element_bounds(&key)?;
+        let add = ws.element_bounds("tab-strip-new-tab")?;
+        (tab.left() < before.left()
+            && tab.left() >= strip.left()
+            && tab.right() <= strip.right()
+            && add.right() <= strip.right())
+        .then_some(())
+    });
+    click(&mut h, &key);
+    h.wait("the selected last tab", |model| {
+        (model.view()?.active_window()?.id() == last).then_some(())
+    });
+    h.screenshot("session-many-tabs");
+    click(&mut h, "tab-strip-new-tab");
+    h.wait("a tab added with the visible button", |model| {
+        (model.view()?.windows.len() == 19).then_some(())
     });
 }
 

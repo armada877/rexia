@@ -344,6 +344,7 @@ impl Workspace {
             .relative()
             .flex()
             .flex_none()
+            .when(bottom, |d| d.w_full())
             .items_center()
             .gap(px(6.))
             .h(px(self.tab_strip_height()))
