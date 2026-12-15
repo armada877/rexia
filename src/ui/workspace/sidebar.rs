@@ -33,6 +33,82 @@ impl Workspace {
             && self.settings.interface.sidebar_tabs == crate::settings::SidebarTabs::Above
     }
 
+    pub(super) fn render_session_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let mut menu = div()
+            .id("session-menu")
+            .role(Role::Menu)
+            .occlude()
+            .w(px(280.))
+            .max_h(px(360.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .py(px(5.))
+            .bg(theme.surface_high)
+            .rounded(theme.radius())
+            .border_1()
+            .border_color(theme.border)
+            .shadow_lg()
+            .text_size(px(13.))
+            .text_color(theme.text)
+            .on_mouse_down_out(cx.listener(|ws, event: &gpui::MouseDownEvent, _, cx| {
+                if ws
+                    .element_bounds("tab-strip-session")
+                    .is_some_and(|button| button.contains(&event.position))
+                {
+                    return;
+                }
+                ws.session_menu_open = false;
+                cx.notify();
+            }));
+        for (index, host) in self.hosts.iter().enumerate() {
+            let model = host.handle.snapshot();
+            for session in &model.sessions {
+                let id = session.session_id.clone();
+                let selected = index == self.active && model.selected.as_ref() == Some(&id);
+                let label = if self.hosts.len() > 1 {
+                    format!("{} · {}", session.label, host.config.label)
+                } else {
+                    session.label.clone()
+                };
+                menu = menu.child(
+                    menu_row(
+                        SharedString::from(format!("session-menu-{index}-{id}")),
+                        theme,
+                    )
+                    .role(Role::MenuItemRadio)
+                    .aria_label(label.clone())
+                    .aria_toggled(toggled(selected))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(label),
+                    )
+                    .child(
+                        icon("check")
+                            .size(px(14.))
+                            .when(!selected, |d| d.invisible()),
+                    )
+                    .child(self.track_bounds(format!("session-menu:{id}"), cx))
+                    .on_click(cx.listener(move |ws, _, _, cx| {
+                        ws.session_menu_open = false;
+                        ws.select_session(index, id.clone(), cx);
+                    })),
+                );
+            }
+        }
+        deferred(
+            anchored()
+                .anchor(gpui::Anchor::BottomLeft)
+                .snap_to_window_with_margin(px(8.))
+                .child(div().pb(px(4.)).child(menu)),
+        )
+        .with_priority(2)
+        .into_any_element()
+    }
+
     fn sidebar_settings_changed(&self, cx: &mut Context<Self>) {
         self.save_settings();
         cx.notify();

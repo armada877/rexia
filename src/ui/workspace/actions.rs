@@ -120,6 +120,12 @@ impl Workspace {
             }
             return;
         }
+        if event.keystroke.key == "escape" && self.session_menu_open {
+            self.session_menu_open = false;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if event.keystroke.key == "escape" && self.cancel_drag(cx) {
             cx.stop_propagation();
             return;

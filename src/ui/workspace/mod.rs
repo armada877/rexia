@@ -264,6 +264,7 @@ pub struct Workspace {
     /// Sessions whose tabs this window asked for, by host and session ID.
     loaded_sessions: HashSet<(String, String)>,
     host_filter_open: bool,
+    session_menu_open: bool,
     /// The Settings choice whose menu is open, by its row's ID.
     settings_choice: Option<&'static str>,
     /// The Settings slider being dragged.
@@ -494,6 +495,7 @@ impl Workspace {
             pending_tab: None,
             loaded_sessions: HashSet::new(),
             host_filter_open: false,
+            session_menu_open: false,
             settings_choice: None,
             slider_drag: None,
             host_drag: None,
