@@ -313,7 +313,11 @@ impl Workspace {
                 .aria_label("Change session")
                 .aria_expanded(self.session_menu_open)
                 .when(bottom, |d| {
-                    d.child(crate::ui::icons::icon("chevron-up").size(px(14.)))
+                    d.gap(px(6.)).child(
+                        crate::ui::icons::icon("chevron-up")
+                            .size(px(14.))
+                            .text_color(theme.text),
+                    )
                 })
                 .tooltip(self.tip("session.switch", None))
                 .on_click(cx.listener(|ws, _, window, cx| {

@@ -89,6 +89,7 @@ impl Workspace {
                     .child(
                         icon("check")
                             .size(px(14.))
+                            .text_color(theme.text)
                             .when(!selected, |d| d.invisible()),
                     )
                     .child(self.track_bounds(format!("session-menu:{id}"), cx))
