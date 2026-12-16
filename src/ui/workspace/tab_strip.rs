@@ -331,7 +331,7 @@ impl Workspace {
                             .child(label),
                     )
                 })
-                .tooltip(self.tip("session.switch", None))
+                .when(!bottom, |d| d.tooltip(self.tip("session.switch", None)))
                 .on_click(cx.listener(|ws, _, window, cx| {
                     if ws.settings.interface.sidebar_edge == SidebarEdge::Bottom {
                         ws.session_menu_open = !ws.session_menu_open;

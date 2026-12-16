@@ -77,7 +77,7 @@ impl Workspace {
                 let label = format!("{} · {host_label}", session.label);
                 let row_key = format!("session-menu:{}:{id}", host.config.id);
                 menu = menu.child(
-                    menu_row(SharedString::from(row_key.clone()), theme)
+                    menu_row(SharedString::from(row_key.clone()), theme, 0.16)
                         .role(Role::MenuItemRadio)
                         .aria_label(label.clone())
                         .aria_toggled(toggled(selected))
@@ -109,7 +109,7 @@ impl Workspace {
         menu = menu
             .child(div().h(px(1.)).mx(px(9.)).my(px(6.)).bg(theme.border))
             .child(
-                menu_row("session-menu-new-session", theme)
+                menu_row("session-menu-new-session", theme, 0.08)
                     .role(Role::MenuItem)
                     .child(row_icon("copy-plus", theme))
                     .child("New session")
@@ -120,7 +120,7 @@ impl Workspace {
                     })),
             )
             .child(
-                menu_row("session-menu-add-host", theme)
+                menu_row("session-menu-add-host", theme, 0.08)
                     .role(Role::MenuItem)
                     .child(row_icon("world-plus", theme))
                     .child("Add host")
@@ -407,7 +407,7 @@ impl Workspace {
                 .text_color(theme.text)
                 .when(!shown, |d| d.invisible())
         };
-        let all = menu_row("all-hosts", theme)
+        let all = menu_row("all-hosts", theme, 0.08)
             .role(Role::MenuItemRadio)
             .aria_label("All Hosts")
             .aria_toggled(toggled(all_shown))
@@ -421,7 +421,7 @@ impl Workspace {
                 sidebar.online_only = false;
                 ws.sidebar_settings_changed(cx);
             }));
-        let online = menu_row("online-hosts", theme)
+        let online = menu_row("online-hosts", theme, 0.08)
             .role(Role::MenuItemCheckBox)
             .aria_label("Online Hosts")
             .aria_toggled(toggled(sidebar.online_only))
@@ -528,10 +528,14 @@ impl Workspace {
                     move |ws, _, _, cx| ws.toggle_sidebar_host(&id, cx)
                 }));
             menu = menu.child(
-                menu_row(SharedString::from(format!("host-row-filter-{id}")), theme)
-                    .pr(px(4.))
-                    .child(solo)
-                    .child(checked),
+                menu_row(
+                    SharedString::from(format!("host-row-filter-{id}")),
+                    theme,
+                    0.08,
+                )
+                .pr(px(4.))
+                .child(solo)
+                .child(checked),
             );
         }
         deferred(
@@ -735,7 +739,7 @@ fn checkbox(checked: bool, theme: &Theme) -> Div {
 }
 
 /// A row of a sidebar menu, spaced like the context menu's.
-fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+fn menu_row(id: impl Into<ElementId>, theme: &Theme, hover_strength: f32) -> Stateful<Div> {
     div()
         .id(id.into())
         .relative()
@@ -747,7 +751,7 @@ fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
         .h(px(28.))
         .rounded(theme.radius())
         .cursor_pointer()
-        .hover(|d| d.bg(theme.overlay(0.08)))
+        .hover(|d| d.bg(theme.overlay(hover_strength)))
 }
 
 fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {
