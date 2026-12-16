@@ -70,11 +70,12 @@ impl Workspace {
             for session in &model.sessions {
                 let id = session.session_id.clone();
                 let selected = index == self.active && model.selected.as_ref() == Some(&id);
-                let mut host_label = self.session_host_label(index);
-                if !connected {
-                    host_label.push_str(" · Disconnected");
-                }
-                let label = format!("{} · {host_label}", session.label);
+                let host_label = self.session_host_label(index);
+                let label = if connected {
+                    format!("{} · {host_label}", session.label)
+                } else {
+                    format!("{} · {host_label} · Disconnected", session.label)
+                };
                 let row_key = format!("session-menu:{}:{id}", host.config.id);
                 menu = menu.child(
                     menu_row(SharedString::from(row_key.clone()), theme, 0.16)
@@ -82,10 +83,17 @@ impl Workspace {
                         .aria_label(label.clone())
                         .aria_toggled(toggled(selected))
                         .h(px(48.))
+                        .flex_none()
                         .rounded(px(8.))
                         .when(selected, |row| row.bg(theme.overlay(0.08)))
                         .child(self.session_icon(index, &id, &model, theme, cx))
-                        .child(session_caption(&session.label, &host_label, 13., theme))
+                        .child(session_caption_with_status(
+                            &session.label,
+                            &host_label,
+                            13.,
+                            !connected,
+                            theme,
+                        ))
                         .child(div().relative().size(px(14.)).when(selected, |mark| {
                             mark.child(icon("check").size(px(14.)).text_color(theme.text))
                                 .child(self.track_bounds(format!("{row_key}:selected"), cx))
@@ -107,9 +115,17 @@ impl Workspace {
             }
         }
         menu = menu
-            .child(div().h(px(1.)).mx(px(9.)).my(px(6.)).bg(theme.border))
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(1.))
+                    .mx(px(9.))
+                    .my(px(6.))
+                    .bg(theme.border),
+            )
             .child(
                 menu_row("session-menu-new-session", theme, 0.08)
+                    .flex_none()
                     .role(Role::MenuItem)
                     .child(row_icon("copy-plus", theme))
                     .child("New session")
@@ -121,6 +137,7 @@ impl Workspace {
             )
             .child(
                 menu_row("session-menu-add-host", theme, 0.08)
+                    .flex_none()
                     .role(Role::MenuItem)
                     .child(row_icon("world-plus", theme))
                     .child("Add host")
@@ -762,12 +779,32 @@ fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {
 }
 
 pub(super) fn session_caption(name: &str, host: &str, size: f32, theme: &Theme) -> Div {
+    session_caption_with_status(name, host, size, false, theme)
+}
+
+fn session_caption_with_status(
+    name: &str,
+    host: &str,
+    size: f32,
+    disconnected: bool,
+    theme: &Theme,
+) -> Div {
     let line = |label: String| {
         div()
             .overflow_hidden()
             .text_ellipsis()
             .whitespace_nowrap()
             .child(label)
+    };
+    let host_line = if disconnected {
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .child(line(host.to_owned()).min_w_0())
+            .child(div().flex_none().child(" · Disconnected"))
+    } else {
+        line(host.to_owned())
     };
     div()
         .flex()
@@ -781,7 +818,7 @@ pub(super) fn session_caption(name: &str, host: &str, size: f32, theme: &Theme) 
                 .font_weight(gpui::FontWeight::MEDIUM),
         )
         .child(
-            line(host.to_owned())
+            host_line
                 .text_size(px(size - 2.))
                 .font_weight(gpui::FontWeight::NORMAL)
                 .line_height(px(size + 1.))

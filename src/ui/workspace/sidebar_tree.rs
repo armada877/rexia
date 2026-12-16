@@ -603,10 +603,15 @@ impl Workspace {
                             .when(self.sidebar_drag_has_ghost(), |d| d.opacity(0.))
                     })
                     .child({
+                        let pill_surface = if bottom {
+                            theme.background
+                        } else {
+                            host_surface
+                        };
                         let row_surface = if active {
                             host_surface.blend(active_fill)
                         } else {
-                            host_surface
+                            pill_surface
                         };
                         tab_icons::with_status(
                             tab_icons::render_icons(
