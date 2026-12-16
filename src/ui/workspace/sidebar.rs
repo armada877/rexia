@@ -1,6 +1,6 @@
-use super::Workspace;
+use super::{Workspace, tab_icons};
 use crate::{
-    rex::host::{Connection, HostCommand},
+    rex::host::{Connection, HostCommand, HostModel},
     ui::{components::small_icon_button, icons::icon, theme::Theme},
 };
 use gpui::{
@@ -43,9 +43,9 @@ impl Workspace {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .py(px(5.))
+            .py(px(6.))
             .bg(theme.surface_high)
-            .rounded(theme.radius())
+            .rounded(px(12.))
             .border_1()
             .border_color(theme.border)
             .shadow_lg()
@@ -70,38 +70,30 @@ impl Workspace {
             for session in &model.sessions {
                 let id = session.session_id.clone();
                 let selected = index == self.active && model.selected.as_ref() == Some(&id);
-                let mut label = if self.hosts.len() > 1 {
-                    let host_label = if self
-                        .hosts
-                        .iter()
-                        .filter(|entry| entry.config.label == host.config.label)
-                        .count()
-                        > 1
-                    {
-                        format!("{} ({})", host.config.label, host.config.id)
-                    } else {
-                        host.config.label.clone()
-                    };
+                let host_label = self.session_host_label(index);
+                let label = if connected {
                     format!("{} · {host_label}", session.label)
                 } else {
-                    session.label.clone()
+                    format!("{} · {host_label} · Disconnected", session.label)
                 };
-                if !connected {
-                    label.push_str(" · Disconnected");
-                }
                 let row_key = format!("session-menu:{}:{id}", host.config.id);
                 menu = menu.child(
-                    menu_row(SharedString::from(row_key.clone()), theme)
+                    menu_row(SharedString::from(row_key.clone()), theme, 0.16)
                         .role(Role::MenuItemRadio)
                         .aria_label(label.clone())
                         .aria_toggled(toggled(selected))
-                        .child(
-                            div()
-                                .flex_1()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(label),
-                        )
+                        .h(px(48.))
+                        .flex_none()
+                        .rounded(px(8.))
+                        .when(selected, |row| row.bg(theme.overlay(0.08)))
+                        .child(self.session_icon(index, &id, &model, theme, cx))
+                        .child(session_caption_with_status(
+                            &session.label,
+                            &host_label,
+                            13.,
+                            !connected,
+                            theme,
+                        ))
                         .child(div().relative().size(px(14.)).when(selected, |mark| {
                             mark.child(icon("check").size(px(14.)).text_color(theme.text))
                                 .child(self.track_bounds(format!("{row_key}:selected"), cx))
@@ -124,8 +116,18 @@ impl Workspace {
         }
         menu = menu
             .child(
-                menu_row("session-menu-new-session", theme)
+                div()
+                    .flex_none()
+                    .h(px(1.))
+                    .mx(px(9.))
+                    .my(px(6.))
+                    .bg(theme.border),
+            )
+            .child(
+                menu_row("session-menu-new-session", theme, 0.08)
+                    .flex_none()
                     .role(Role::MenuItem)
+                    .child(row_icon("copy-plus", theme))
                     .child("New session")
                     .child(self.track_bounds("session-menu-new-session".into(), cx))
                     .on_click(cx.listener(|ws, _, _, cx| {
@@ -134,8 +136,10 @@ impl Workspace {
                     })),
             )
             .child(
-                menu_row("session-menu-add-host", theme)
+                menu_row("session-menu-add-host", theme, 0.08)
+                    .flex_none()
                     .role(Role::MenuItem)
+                    .child(row_icon("world-plus", theme))
                     .child("Add host")
                     .child(self.track_bounds("session-menu-add-host".into(), cx))
                     .on_click(cx.listener(|ws, _, window, cx| {
@@ -151,6 +155,46 @@ impl Workspace {
         )
         .with_priority(2)
         .into_any_element()
+    }
+
+    pub(super) fn session_host_label(&self, index: usize) -> String {
+        let host = &self.hosts[index];
+        if self
+            .hosts
+            .iter()
+            .filter(|entry| entry.config.label == host.config.label)
+            .count()
+            > 1
+        {
+            format!("{} ({})", host.config.label, host.config.id)
+        } else {
+            host.config.label.clone()
+        }
+    }
+
+    pub(super) fn session_icon(
+        &self,
+        index: usize,
+        session: &str,
+        model: &HostModel,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        tab_icons::with_status(
+            Some(
+                icon("terminal-2")
+                    .size(px(20.))
+                    .text_color(theme.text_muted)
+                    .into_any_element(),
+            ),
+            24.,
+            20.,
+            self.session_mark(index, session, model)
+                .map(|(state, _)| state),
+            theme.sidebar,
+            self.status_motion(cx),
+            theme,
+        )
     }
 
     fn sidebar_settings_changed(&self, cx: &mut Context<Self>) {
@@ -380,7 +424,7 @@ impl Workspace {
                 .text_color(theme.text)
                 .when(!shown, |d| d.invisible())
         };
-        let all = menu_row("all-hosts", theme)
+        let all = menu_row("all-hosts", theme, 0.08)
             .role(Role::MenuItemRadio)
             .aria_label("All Hosts")
             .aria_toggled(toggled(all_shown))
@@ -394,7 +438,7 @@ impl Workspace {
                 sidebar.online_only = false;
                 ws.sidebar_settings_changed(cx);
             }));
-        let online = menu_row("online-hosts", theme)
+        let online = menu_row("online-hosts", theme, 0.08)
             .role(Role::MenuItemCheckBox)
             .aria_label("Online Hosts")
             .aria_toggled(toggled(sidebar.online_only))
@@ -501,10 +545,14 @@ impl Workspace {
                     move |ws, _, _, cx| ws.toggle_sidebar_host(&id, cx)
                 }));
             menu = menu.child(
-                menu_row(SharedString::from(format!("host-row-filter-{id}")), theme)
-                    .pr(px(4.))
-                    .child(solo)
-                    .child(checked),
+                menu_row(
+                    SharedString::from(format!("host-row-filter-{id}")),
+                    theme,
+                    0.08,
+                )
+                .pr(px(4.))
+                .child(solo)
+                .child(checked),
             );
         }
         deferred(
@@ -708,7 +756,7 @@ fn checkbox(checked: bool, theme: &Theme) -> Div {
 }
 
 /// A row of a sidebar menu, spaced like the context menu's.
-fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+fn menu_row(id: impl Into<ElementId>, theme: &Theme, hover_strength: f32) -> Stateful<Div> {
     div()
         .id(id.into())
         .relative()
@@ -720,7 +768,7 @@ fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
         .h(px(28.))
         .rounded(theme.radius())
         .cursor_pointer()
-        .hover(|d| d.bg(theme.overlay(0.08)))
+        .hover(|d| d.bg(theme.overlay(hover_strength)))
 }
 
 fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {
@@ -728,4 +776,52 @@ fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {
         .flex_none()
         .size(px(15.))
         .text_color(theme.text_muted)
+}
+
+pub(super) fn session_caption(name: &str, host: &str, size: f32, theme: &Theme) -> Div {
+    session_caption_with_status(name, host, size, false, theme)
+}
+
+fn session_caption_with_status(
+    name: &str,
+    host: &str,
+    size: f32,
+    disconnected: bool,
+    theme: &Theme,
+) -> Div {
+    let line = |label: String| {
+        div()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(label)
+    };
+    let host_line = if disconnected {
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .child(line(host.to_owned()).min_w_0())
+            .child(div().flex_none().child(" · Disconnected"))
+    } else {
+        line(host.to_owned())
+    };
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .child(
+            line(name.to_owned())
+                .text_size(px(size))
+                .line_height(px(size + 3.))
+                .font_weight(gpui::FontWeight::MEDIUM),
+        )
+        .child(
+            host_line
+                .text_size(px(size - 2.))
+                .font_weight(gpui::FontWeight::NORMAL)
+                .line_height(px(size + 1.))
+                .text_color(theme.text_muted),
+        )
 }

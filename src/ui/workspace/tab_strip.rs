@@ -9,6 +9,7 @@
 use super::{
     SIDEBAR_HOVER, Workspace, motion, overlay,
     reveal::{GLOW_STEP, Slide, glow_at},
+    sidebar::session_caption,
 };
 use crate::{
     rex::host::HostModel,
@@ -293,7 +294,7 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .max_w(px(200.))
-                .h(px(tab_height))
+                .h(px(if bottom { tab_height + 8. } else { tab_height }))
                 .px(px(8.))
                 .rounded(theme.radius())
                 .cursor_pointer()
@@ -301,24 +302,36 @@ impl Workspace {
                 .text_size(px(session_text))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(self.track_bounds("tab-strip-session".into(), cx))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(label),
-                )
                 .role(gpui::Role::Button)
                 .aria_label("Change session")
                 .when(bottom, |d| {
-                    d.aria_expanded(self.session_menu_open).gap(px(6.)).child(
-                        crate::ui::icons::icon("chevron-up")
-                            .size(px(14.))
-                            .text_color(theme.text),
+                    d.aria_expanded(self.session_menu_open)
+                        .gap(px(8.))
+                        .child(self.session_icon(
+                            self.active,
+                            model.selected.as_deref().unwrap_or(""),
+                            model,
+                            theme,
+                            cx,
+                        ))
+                        .child(session_caption(
+                            &label,
+                            &self.session_host_label(self.active),
+                            session_text + 1.,
+                            theme,
+                        ))
+                })
+                .when(!bottom, |d| {
+                    d.child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(label),
                     )
                 })
-                .tooltip(self.tip("session.switch", None))
+                .when(!bottom, |d| d.tooltip(self.tip("session.switch", None)))
                 .on_click(cx.listener(|ws, _, window, cx| {
                     if ws.settings.interface.sidebar_edge == SidebarEdge::Bottom {
                         ws.session_menu_open = !ws.session_menu_open;
@@ -347,7 +360,11 @@ impl Workspace {
             .when(bottom, |d| d.w_full())
             .items_center()
             .gap(px(6.))
-            .h(px(self.tab_strip_height()))
+            .h(px(if bottom {
+                self.sidebar_bar_height()
+            } else {
+                self.tab_strip_height()
+            }))
             .px(px(10.))
             .child(self.track_bounds("tab-strip".into(), cx))
             .children(session.map(|session| {
@@ -371,7 +388,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .items_center()
-                    .gap(px(2.))
+                    .gap(px(if bottom { 6. } else { 2. }))
                     .overflow_x_scroll()
                     .children(tabs)
                     .child(new_tab),

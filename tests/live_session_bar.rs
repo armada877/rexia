@@ -210,6 +210,91 @@ fn bottom_many_tabs_scroll_select_and_add() {
     });
 }
 
+#[test]
+fn bottom_many_sessions_keep_row_heights_and_scroll_to_the_last_row() {
+    if common::server().is_none() {
+        return;
+    }
+    let server = DisposableServer::start();
+    let address = server.address();
+    let mut sessions = Sessions::create(&common::connect(&address), "Workshop");
+    for label in [
+        "Research", "Notes", "Design", "Build", "Tests", "Docs", "Review", "Release",
+    ] {
+        sessions.add(label);
+    }
+    let mut settings = common::test_settings(&address, &sessions.ids[0]);
+    settings.hosts[0].label = "Demo host".into();
+    settings.interface.sidebar_edge = SidebarEdge::Bottom;
+    settings.interface.sidebar_behavior = SidebarBehavior::Always;
+    settings.interface.animation = AnimationStyle::Off;
+    let mut h = Harness::open_with(settings, 1280., 800.);
+    h.wait("the first session", |model| {
+        (model.selected.as_ref() == Some(&sessions.ids[0]) && model.view().is_some()).then_some(())
+    });
+    click(&mut h, "tab-strip-session");
+    let keys: Vec<_> = sessions
+        .ids
+        .iter()
+        .map(|id| format!("session-menu:test:{id}"))
+        .collect();
+    let rows = h.wait_ui("nine session rows at their design height", |ws| {
+        keys.iter()
+            .map(|key| ws.element_bounds(key))
+            .collect::<Option<Vec<_>>>()
+    });
+    for row in &rows {
+        assert_eq!(row.size.height, px(48.));
+    }
+    for key in ["session-menu-new-session", "session-menu-add-host"] {
+        assert_eq!(
+            h.workspace(|ws| ws.element_bounds(key).unwrap().size.height),
+            px(28.)
+        );
+    }
+    let first = *rows.iter().min_by_key(|row| row.top()).unwrap();
+    let last = *rows.iter().max_by_key(|row| row.top()).unwrap();
+    assert!(last.bottom() > first.top() + px(360.));
+    h.screenshot("session-menu-many-top");
+    h.input(PlatformInput::Scroll(ScrollEvent {
+        position: first.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-10000.))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    }));
+    h.wait_ui("the last session and both actions inside the menu", |ws| {
+        let rows = keys
+            .iter()
+            .map(|key| ws.element_bounds(key))
+            .collect::<Option<Vec<_>>>()?;
+        let last_visible = rows.iter().max_by_key(|row| row.top())?;
+        let new = ws.element_bounds("session-menu-new-session")?;
+        let add = ws.element_bounds("session-menu-add-host")?;
+        (rows.iter().all(|row| row.size.height == px(48.))
+            && last_visible.top() >= first.top()
+            && last_visible.bottom() < last.bottom()
+            && add.bottom() <= first.top() + px(360.)
+            && new.size.height == px(28.)
+            && add.size.height == px(28.))
+        .then_some(())
+    });
+    h.screenshot("session-menu-many-bottom");
+    let last_key = keys[rows
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, row)| row.top())
+        .unwrap()
+        .0]
+        .clone();
+    click(&mut h, &last_key);
+    let last_id = last_key.strip_prefix("session-menu:test:").unwrap();
+    h.wait(
+        "the last session selected from the scrolled menu",
+        |model| (model.selected.as_deref() == Some(last_id)).then_some(()),
+    );
+}
+
 struct DisposableServer {
     process: std::process::Child,
     directory: tempfile::TempDir,
@@ -263,6 +348,8 @@ fn bottom_menu_switches_hosts_and_marks_only_the_active_session() {
     let first = Sessions::create(&common::connect(&first_server.address()), "Shared session");
     let second = Sessions::create(&common::connect(&second_server.address()), "Shared session");
     let mut settings = common::test_settings(&first_server.address(), &first.ids[0]);
+    settings.hosts[0].label =
+        "Demo host with a very long shared label that needs truncation".into();
     settings.hosts.push(rexia::settings::HostConfig {
         id: "other".into(),
         label: settings.hosts[0].label.clone(),
@@ -325,6 +412,7 @@ fn bottom_menu_switches_hosts_and_marks_only_the_active_session() {
     h.wait_ui("the disconnected host row", |ws| {
         ws.element_bounds(&format!("{second_key}:disconnected"))
     });
+    h.screenshot("session-menu-long-disconnected-host");
     click(&mut h, &second_key);
     assert!(h.workspace(|ws| ws.host().config.id == "test"));
     assert!(h.workspace(|ws| ws.model().selected.as_ref() == Some(&first.ids[0])));

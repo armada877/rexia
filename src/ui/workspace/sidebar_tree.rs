@@ -517,6 +517,8 @@ impl Workspace {
         let motion = self.status_motion(cx);
         let hover = self.dragging().is_none();
         let (_, tab_text, tab_height) = self.settings.interface.sidebar_text_size.metrics();
+        let bottom = self.settings.interface.sidebar_edge == crate::settings::SidebarEdge::Bottom;
+        let tab_height = if bottom { tab_height + 4. } else { tab_height };
         let indent = self.settings.interface.sidebar_indent;
         let host_surface = theme.sidebar;
         let insertion = match self.drag_landing() {
@@ -533,6 +535,7 @@ impl Workspace {
                 .h(px(tab_height))
                 .when(horizontal, |d| d.w(px(120.)))
                 .rounded(theme.radius())
+                .when(bottom, |d| d.rounded_full())
                 .border_1()
                 .border_color(theme.primary.opacity(0.5))
                 .bg(theme.primary.opacity(0.10))
@@ -579,6 +582,9 @@ impl Workspace {
                     .pr(px(4.))
                     .h(px(tab_height))
                     .rounded(theme.radius())
+                    .when(bottom, |d| {
+                        d.rounded_full().pl(px(12.)).bg(theme.background)
+                    })
                     .border_1()
                     .border_color(theme.text.opacity(0.))
                     .cursor_pointer()
@@ -597,10 +603,15 @@ impl Workspace {
                             .when(self.sidebar_drag_has_ghost(), |d| d.opacity(0.))
                     })
                     .child({
+                        let pill_surface = if bottom {
+                            theme.background
+                        } else {
+                            host_surface
+                        };
                         let row_surface = if active {
                             host_surface.blend(active_fill)
                         } else {
-                            host_surface
+                            pill_surface
                         };
                         tab_icons::with_status(
                             tab_icons::render_icons(
